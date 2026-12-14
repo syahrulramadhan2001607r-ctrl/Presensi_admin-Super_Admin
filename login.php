@@ -37,17 +37,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     <section class="login-side">
         <img class="login-logo" src="<?= e(url('assets/img/logo.png')) ?>" alt="Logo ITH">
         <h2><?= e(APP_NAME) ?></h2>
-        <p>Sistem presensi wajah otomatis berbasis CNN menggunakan kamera/webcam.</p>
-        <div class="login-pills">
-            <span>Kelola mahasiswa</span>
-            <span>Registrasi wajah</span>
-            <span>Rekap &amp; ekspor</span>
-            <span>Audit keamanan</span>
-        </div>
+        <p><b><?= e(APP_INSTITUSI) ?></b></p>
+        <p>Kelola sesi pertemuan, pantau kehadiran mahasiswa, dan unduh rekap ke Excel.</p>
+        <?= strip_pertemuan([1=>'hadir',2=>'hadir',3=>'terlambat',4=>'hadir',5=>'alpa',6=>'hadir',7=>'hadir',8=>'manual'], 16) ?>
+        <?= legenda_status() ?>
     </section>
 
     <section class="login-form">
-        <h1>Selamat datang</h1>
+        <h1>Masuk ke panel</h1>
         <p class="sub">Masuk sebagai Admin atau Super Admin</p>
 
         <?= flash_render() ?>
@@ -83,7 +80,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             <button class="btn btn-primary btn-block" type="submit">Masuk</button>
         </form>
 
-        <p class="login-note">Hanya akun Admin dan Super Admin yang dapat masuk. Mahasiswa tidak memerlukan login di panel ini.</p>
+        <p class="login-note">Hanya Admin dan Super Admin yang dapat masuk. Mahasiswa absen lewat aplikasi Android.</p>
     </section>
 </div>
 <script src="<?= e(url('assets/js/app.js')) ?>"></script>

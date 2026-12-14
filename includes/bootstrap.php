@@ -26,6 +26,12 @@ if (session_status() === PHP_SESSION_NONE) {
 require_once __DIR__ . '/db.php';
 require_once __DIR__ . '/functions.php';
 require_once __DIR__ . '/auth.php';
+require_once __DIR__ . '/migrasi.php';
+require_once __DIR__ . '/absensi_service.php';
+require_once __DIR__ . '/absensi_query.php';
+
+// Skema database diperbarui otomatis (aman, data lama tidak dihapus)
+migrasi_otomatis();
 
 // Terapkan zona waktu dari tabel konfigurasi (PHP dan MySQL disamakan)
 apply_timezone();

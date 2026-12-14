@@ -54,7 +54,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 
 $pageTitle  = 'Profil & Password';
-$activeMenu = 'profil';
+$activeMenu = "";
 require __DIR__ . '/../includes/header.php';
 ?>
 <?php foreach ($errors as $err): ?>

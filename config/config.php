@@ -11,12 +11,12 @@ define('DB_USER', 'root');
 define('DB_PASS', '');
 
 // --- Aplikasi ---
-define('APP_NAME', 'Presensi Wajah CNN');
+define('APP_NAME', 'Presensi ITH');
 
 // Alamat dasar aplikasi. Dideteksi OTOMATIS dari lokasi folder proyek terhadap htdocs:
 //   C:\xampp\htdocs\presensi_admin  ->  '/presensi_admin'
 //   C:\xampp\htdocs  (langsung di root) ->  ''
-// Isi manual HANYA jika deteksi otomatis salah, contoh: '/presensi_admin'. Kosongkan ('') untuk otomatis.
+// Isi manual HANYA jika deteksi otomatis salah, misalnya '/presensi_admin'. Kosongkan ('') untuk otomatis.
 const BASE_URL_MANUAL = '';
 
 (function () {
@@ -36,9 +36,9 @@ const BASE_URL_MANUAL = '';
     define('BASE_URL', $base === '' ? '' : '/' . trim($base, '/'));
 })();
 
-// Zona waktu institusi (WITA) dan offset yang sama untuk MySQL
-define('APP_TIMEZONE', 'Asia/Makassar');
-define('APP_TZ_OFFSET', '+08:00');
+// Zona waktu institusi (WIB) dan offset yang sama untuk MySQL. Dapat diubah Super Admin di menu Konfigurasi.
+define('APP_TIMEZONE', 'Asia/Jakarta');
+define('APP_TZ_OFFSET', '+07:00');
 
 // Sesi login berakhir bila tidak aktif selama 30 menit
 define('SESSION_TIMEOUT', 1800);
@@ -46,19 +46,6 @@ define('SESSION_TIMEOUT', 1800);
 // Pembatasan login gagal: maksimal percobaan dalam jendela waktu (menit)
 define('LOGIN_MAX_ATTEMPTS', 5);
 define('LOGIN_WINDOW_MINUTES', 15);
-
-// --- Layanan pengenalan wajah (server Python, folder python_server/) ---
-// Halaman "Presensi Kamera" mengirim gambar webcam ke server ini untuk dikenali.
-// Kosongkan PY_SERVER_URL bila server Python belum dijalankan.
-define('PY_SERVER_URL', 'http://127.0.0.1:5000');
-define('PY_SERVER_TOKEN', '');   // samakan dengan variabel lingkungan PY_SERVER_TOKEN di server Python
-define('PY_TIMEOUT', 8);         // detik
-
-// Unggah foto wajah
-define('UPLOAD_DIR', dirname(__DIR__) . '/uploads/wajah');
-define('UPLOAD_MAX_BYTES', 2 * 1024 * 1024); // 2 MB per foto
-define('UPLOAD_MAX_PER_MHS', 30);            // maksimal foto per mahasiswa
-define('UPLOAD_MIN_DIMENSION', 160);         // sisi terpendek minimal (px), sesuai input model 160x160
 
 // Tampilkan error PHP saat pengembangan (ubah ke false pada produksi)
 define('APP_DEBUG', true);

@@ -1,6 +1,6 @@
         </main>
         <footer class="footer">
-            &copy; <?= date('Y') ?> <?= e(APP_NAME) ?> &middot; Panel Admin &amp; Super Admin
+            &copy; <?= date('Y') ?> <?= e(APP_NAME) ?> &middot; Panel pengelola absensi
         </footer>
     </div>
 </div>

@@ -1,22 +1,8 @@
 <?php
 require_once __DIR__ . '/../includes/bootstrap.php';
+require_once __DIR__ . '/../includes/ai_client.php';
 require_login(['admin', 'superadmin']);
 
-/** Hapus seluruh berkas foto wajah milik mahasiswa dari disk. */
-function hapus_folder_wajah(int $mhsId): void
-{
-    $dir = UPLOAD_DIR . '/' . $mhsId;
-    if (is_dir($dir)) {
-        foreach (glob($dir . '/*') ?: [] as $f) {
-            if (is_file($f)) {
-                @unlink($f);
-            }
-        }
-        @rmdir($dir);
-    }
-}
-
-// ---------- Aksi POST: aktif/nonaktif & hapus ----------
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     csrf_check();
     $aksi = (string)($_POST['aksi'] ?? '');
@@ -28,106 +14,104 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } elseif ($aksi === 'toggle') {
         $baru = $mhs['status_aktif'] ? 0 : 1;
         q('UPDATE mahasiswa SET status_aktif = ? WHERE id = ?', [$baru, $id]);
-        audit($baru ? 'mahasiswa_aktifkan' : 'mahasiswa_nonaktifkan', $mhs['nim'] . ' ' . $mhs['nama']);
-        flash('success', 'Status ' . $mhs['nama'] . ' diubah menjadi ' . ($baru ? 'aktif' : 'nonaktif') . '.');
+        audit($baru ? 'mahasiswa_aktifkan' : 'mahasiswa_nonaktifkan', $mhs['nim']);
+        flash('success', $mhs['nama'] . ($baru ? ' diaktifkan.' : ' dinonaktifkan.'));
+    } elseif ($aksi === 'reset_password') {
+        $hash = password_hash($mhs['nim'], PASSWORD_DEFAULT);
+        if (q('SELECT 1 FROM mahasiswa_akun WHERE mahasiswa_id = ?', [$id])->fetch()) {
+            q('UPDATE mahasiswa_akun SET password_hash = ? WHERE mahasiswa_id = ?', [$hash, $id]);
+        } else {
+            q('INSERT INTO mahasiswa_akun (mahasiswa_id, password_hash) VALUES (?,?)', [$id, $hash]);
+        }
+        q('DELETE FROM mahasiswa_token WHERE mahasiswa_id = ?', [$id]);
+        audit('mahasiswa_reset_password', $mhs['nim']);
+        flash('success', 'Password ' . $mhs['nama'] . ' dikembalikan ke NIM.');
+    } elseif ($aksi === 'reset_wajah') {
+        $aiOk = ai_hapus((string)$mhs['nim']);
+        q('DELETE FROM mahasiswa_wajah WHERE mahasiswa_id = ?', [$id]);
+        audit('mahasiswa_reset_wajah', $mhs['nim'] . ($aiOk ? '' : ' (layanan AI tidak terjangkau)'));
+        flash($aiOk ? 'success' : 'warning', 'Data wajah ' . $mhs['nama'] . ' direset. Mahasiswa dapat mendaftarkan wajah lagi dari aplikasi.'
+            . ($aiOk ? '' : ' Layanan AI tidak terjangkau, jadi data lama di sana belum terhapus; pendaftaran ulang akan menimpanya.'));
     } elseif ($aksi === 'hapus') {
-        // BR-07: data wajah ikut dihapus bersama data mahasiswa
-        hapus_folder_wajah($id);
+        ai_hapus((string)$mhs['nim']);
+        q('DELETE FROM mahasiswa_wajah WHERE mahasiswa_id = ?', [$id]);
+        q('DELETE FROM presensi WHERE mahasiswa_id = ?', [$id]);
+        q('DELETE FROM mahasiswa_token WHERE mahasiswa_id = ?', [$id]);
+        q('DELETE FROM mahasiswa_akun WHERE mahasiswa_id = ?', [$id]);
         q('DELETE FROM mahasiswa WHERE id = ?', [$id]);
         audit('mahasiswa_hapus', $mhs['nim'] . ' ' . $mhs['nama']);
-        flash('success', 'Mahasiswa ' . $mhs['nama'] . ' beserta data wajah dan riwayat presensinya telah dihapus.');
+        flash('success', 'Mahasiswa ' . $mhs['nama'] . ' beserta riwayat absensinya dihapus.');
     }
-    redirect('admin/mahasiswa.php?' . http_build_query(array_filter([
-        'cari' => $_POST['cari'] ?? '', 'kelas' => $_POST['kelas'] ?? '', 'page' => $_POST['page'] ?? '',
-    ])));
+    redirect('admin/mahasiswa.php?' . http_build_query(array_filter(['cari' => $_POST['cari'] ?? '', 'kelas' => $_POST['kelas'] ?? '', 'page' => $_POST['page'] ?? ''])));
 }
 
-// ---------- Filter & data ----------
 $cari  = trim((string)($_GET['cari'] ?? ''));
 $kelas = trim((string)($_GET['kelas'] ?? ''));
-
-$where  = ['1=1'];
+$where = ['1=1'];
 $params = [];
 if ($cari !== '') {
-    $where[]  = '(m.nim LIKE ? OR m.nama LIKE ?)';
+    $where[] = '(m.nim LIKE ? OR m.nama LIKE ?)';
     $params[] = "%$cari%";
     $params[] = "%$cari%";
 }
 if ($kelas !== '') {
-    $where[]  = 'm.kelas = ?';
+    $where[] = 'm.kelas = ?';
     $params[] = $kelas;
 }
 $w = implode(' AND ', $where);
-
 $total = (int)q("SELECT COUNT(*) FROM mahasiswa m WHERE $w", $params)->fetchColumn();
-$pg    = paginate($total, 15);
+$pg = paginate($total, 20);
+$rows = q("SELECT m.*, (SELECT COUNT(*) FROM mahasiswa_akun a WHERE a.mahasiswa_id = m.id) AS punya_akun,
+                  (SELECT jumlah_foto FROM mahasiswa_wajah w WHERE w.mahasiswa_id = m.id) AS wajah_foto,
+                  (SELECT COUNT(*) FROM presensi p WHERE p.mahasiswa_id = m.id AND p.status <> 'alpa') AS jml_hadir,
+                  (SELECT COUNT(*) FROM presensi p WHERE p.mahasiswa_id = m.id AND p.status = 'alpa') AS jml_alpa
+           FROM mahasiswa m WHERE $w ORDER BY m.kelas, m.nama LIMIT {$pg['limit']} OFFSET {$pg['offset']}", $params)->fetchAll();
+$opsiKelas = ['' => 'Semua kelas'];
+foreach (q("SELECT nama FROM kelas ORDER BY nama")->fetchAll(PDO::FETCH_COLUMN) as $k) {
+    $opsiKelas[$k] = $k;
+}
 
-$rows = q("SELECT m.*, (SELECT COUNT(*) FROM data_wajah d WHERE d.mahasiswa_id = m.id) AS jml_foto
-           FROM mahasiswa m WHERE $w ORDER BY m.nama ASC
-           LIMIT {$pg['limit']} OFFSET {$pg['offset']}", $params)->fetchAll();
-
-$daftarKelas = q("SELECT DISTINCT kelas FROM mahasiswa WHERE kelas <> '' ORDER BY kelas")->fetchAll(PDO::FETCH_COLUMN);
-
-$pageTitle  = 'Data Mahasiswa';
+$pageTitle  = 'Mahasiswa';
+$pageDesc   = 'Akun aplikasi mahasiswa memakai NIM sebagai username. Password awal sama dengan NIM.';
+$pageActions = '<a class="btn" href="' . e(url('admin/ekspor.php?jenis=mahasiswa&format=xlsx')) . '">' . ikon('unduh') . 'Excel (.xlsx)</a>' . '<a class="btn btn-primary" href="' . e(url('admin/mahasiswa_form.php')) . '">' . ikon('tambah') . 'Tambah mahasiswa</a>';
 $activeMenu = 'mahasiswa';
 require __DIR__ . '/../includes/header.php';
 ?>
-<div class="card">
-    <div class="card-head">
-        <h2>Daftar mahasiswa (<?= $total ?>)</h2>
-        <a class="btn btn-primary" href="<?= e(url('admin/mahasiswa_form.php')) ?>">+ Tambah mahasiswa</a>
-    </div>
-
+<div class="card flush">
     <form method="get" class="filters">
-        <div class="f"><label>Cari NIM / nama</label>
-            <input class="input" type="text" name="cari" value="<?= e($cari) ?>" placeholder="Ketik kata kunci"></div>
-        <div class="f"><label>Kelas</label>
-            <select class="input" name="kelas">
-                <option value="">Semua kelas</option>
-                <?php foreach ($daftarKelas as $k): ?>
-                    <option value="<?= e($k) ?>" <?= $k === $kelas ? 'selected' : '' ?>><?= e($k) ?></option>
-                <?php endforeach; ?>
-            </select></div>
+        <div class="f"><label>Cari NIM / nama</label><input class="input" name="cari" value="<?= e($cari) ?>" placeholder="Ketik kata kunci"></div>
+        <div class="f"><label>Kelas</label><select class="input" name="kelas"><?= opsi_html($opsiKelas, $kelas) ?></select></div>
         <button class="btn btn-primary" type="submit">Terapkan</button>
         <a class="btn" href="<?= e(url('admin/mahasiswa.php')) ?>">Reset</a>
     </form>
-
     <div class="table-wrap">
         <table class="table">
-            <thead><tr><th>NIM</th><th>Nama</th><th>Kelas</th><th>Status</th><th>Persetujuan wajah</th><th>Foto wajah</th><th></th></tr></thead>
+            <thead><tr><th>NIM</th><th>Nama</th><th>Kelas</th><th>Status</th><th class="n">Hadir</th><th class="n">Alpa</th><th>Akun app</th><th>Wajah</th><th></th></tr></thead>
             <tbody>
-            <?php if (!$rows): ?>
-                <tr><td colspan="7" class="empty">Tidak ada data mahasiswa.</td></tr>
-            <?php endif; ?>
+            <?php if (!$rows): ?><tr><td colspan="9" class="empty">Tidak ada mahasiswa yang cocok.</td></tr><?php endif; ?>
             <?php foreach ($rows as $r): ?>
                 <tr>
                     <td><?= e($r['nim']) ?></td>
                     <td><?= e($r['nama']) ?></td>
-                    <td><?= e($r['kelas']) ?></td>
-                    <td><span class="badge badge-<?= $r['status_aktif'] ? 'green' : 'gray' ?>"><?= $r['status_aktif'] ? 'Aktif' : 'Nonaktif' ?></span></td>
-                    <td><span class="badge badge-<?= $r['persetujuan_wajah'] ? 'green' : 'red' ?>"><?= $r['persetujuan_wajah'] ? 'Ada' : 'Belum' ?></span></td>
-                    <td><?= (int)$r['jml_foto'] ?> foto</td>
+                    <td><?= e($r['kelas'] ?: '-') ?></td>
+                    <td><span class="badge badge-<?= $r['status_aktif'] ? 'green' : 'slate' ?>"><?= $r['status_aktif'] ? 'Aktif' : 'Nonaktif' ?></span></td>
+                    <td class="n"><?= (int)$r['jml_hadir'] ?></td>
+                    <td class="n"><?= (int)$r['jml_alpa'] ?></td>
+                    <td><span class="badge badge-<?= $r['punya_akun'] ? 'green' : 'slate' ?>"><?= $r['punya_akun'] ? 'Ada' : 'Belum' ?></span></td>
+                    <td><span class="badge badge-<?= $r['wajah_foto'] !== null ? 'green' : 'amber' ?>"><?= $r['wajah_foto'] !== null ? 'Terdaftar' : 'Belum' ?></span></td>
                     <td class="actions">
-                        <a class="btn btn-sm" href="<?= e(url('admin/wajah.php?id=' . $r['id'])) ?>">Wajah</a>
+                        <a class="btn btn-sm" href="<?= e(url('admin/absensi.php?mahasiswa_id=' . $r['id'])) ?>">Absensi</a>
                         <a class="btn btn-sm" href="<?= e(url('admin/mahasiswa_form.php?id=' . $r['id'])) ?>">Ubah</a>
-                        <form method="post" class="inline">
-                            <?= csrf_field() ?>
-                            <input type="hidden" name="aksi" value="toggle">
-                            <input type="hidden" name="id" value="<?= (int)$r['id'] ?>">
-                            <input type="hidden" name="cari" value="<?= e($cari) ?>">
-                            <input type="hidden" name="kelas" value="<?= e($kelas) ?>">
-                            <input type="hidden" name="page" value="<?= (int)$pg['page'] ?>">
-                            <button class="btn btn-sm" type="submit"><?= $r['status_aktif'] ? 'Nonaktifkan' : 'Aktifkan' ?></button>
+                        <?php foreach ([['toggle', $r['status_aktif'] ? 'Nonaktifkan' : 'Aktifkan', '', ''],
+                                        ['reset_password', 'Reset password', 'Kembalikan password ' . $r['nama'] . ' ke NIM?', ''],
+                                        ['reset_wajah', 'Reset wajah', 'Hapus data wajah ' . $r['nama'] . '? Mahasiswa harus mendaftarkan wajah lagi dari aplikasi.', ''],
+                                        ['hapus', 'Hapus', 'Hapus ' . $r['nama'] . '? Seluruh riwayat absensinya ikut terhapus dan tidak dapat dikembalikan.', 'btn-danger']] as [$a, $lbl, $conf, $cls]): ?>
+                        <form method="post" class="inline"<?= $conf ? ' data-confirm="' . e($conf) . '"' : '' ?>>
+                            <?= csrf_field() ?><input type="hidden" name="aksi" value="<?= $a ?>"><input type="hidden" name="id" value="<?= (int)$r['id'] ?>">
+                            <input type="hidden" name="cari" value="<?= e($cari) ?>"><input type="hidden" name="kelas" value="<?= e($kelas) ?>"><input type="hidden" name="page" value="<?= (int)$pg['page'] ?>">
+                            <button class="btn btn-sm <?= $cls ?>" type="submit"><?= e($lbl) ?></button>
                         </form>
-                        <form method="post" class="inline"
-                              data-confirm="Hapus <?= e($r['nama']) ?>? Foto wajah dan seluruh riwayat presensinya ikut terhapus dan tidak dapat dikembalikan.">
-                            <?= csrf_field() ?>
-                            <input type="hidden" name="aksi" value="hapus">
-                            <input type="hidden" name="id" value="<?= (int)$r['id'] ?>">
-                            <input type="hidden" name="cari" value="<?= e($cari) ?>">
-                            <input type="hidden" name="kelas" value="<?= e($kelas) ?>">
-                            <button class="btn btn-sm btn-danger" type="submit">Hapus</button>
-                        </form>
+                        <?php endforeach; ?>
                     </td>
                 </tr>
             <?php endforeach; ?>

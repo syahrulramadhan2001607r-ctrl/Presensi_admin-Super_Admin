@@ -1,113 +1,61 @@
-# Website Admin & Super Admin – Presensi Wajah CNN
+# Presensi ITH – Panel Admin (v2)
 
-Panel pengelola berbasis PHP + MySQL untuk XAMPP. Hanya akun **Admin** dan **Super Admin** yang dapat login.
+Panel web (PHP + MySQL, XAMPP) untuk mengelola absensi, sekaligus server untuk aplikasi Android mahasiswa (`api/mhs/*`).
+Pengenalan wajah dikerjakan oleh **layanan AI** terpisah (`../layanan_ai`). Panel ini menyimpan status pendaftaran wajah dan skor kemiripan, tidak ada kiosk/kamera di panel.
 
-## Instalasi di XAMPP
+## Pasang (XAMPP)
+1. Salin folder ini ke `C:\xampp\htdocs\presensi_admin`, jalankan Apache + MySQL.
+2. phpMyAdmin → tab **Import** → pilih `database/database.sql`. (Database lama otomatis diperbarui saat panel pertama dibuka, data tidak dihapus.)
+3. Buka `http://localhost/presensi_admin/` dan login:
+   - Super Admin: `superadmin` / `SuperAdmin@123`
+   - Admin: `admin` / `Admin@12345`  → **ganti segera** lewat "Profil & password".
+4. Ekspor Excel (.xlsx) tidak memerlukan ekstensi PHP tambahan.
 
-1. XAMPP Control Panel → **Start** Apache dan MySQL.
-2. Salin folder `presensi_admin` ke `C:\xampp\htdocs\` sehingga menjadi `C:\xampp\htdocs\presensi_admin\login.php`.
-   - Disarankan tetap di dalam subfolder. Jika Anda menaruh isinya langsung di `htdocs`, alamat dasar
-     dideteksi otomatis, tetapi folder `admin`, `assets`, `config`, `includes`, `uploads` akan bercampur dengan file XAMPP.
-   - Jika sebelumnya sudah menyalin versi lama, **hapus** dulu `database.sql` dan `README.md` lama di `htdocs`
-     (berkas itu bisa diunduh lewat browser pada versi lama).
-3. Buka `http://localhost/phpmyadmin` → tab **Import** → pilih `database/database.sql` → **Go**.
-   Aman diimpor ulang: tabel dan data yang sudah ada tidak dihapus.
-4. Buka `http://localhost/presensi_admin/` (atau `http://localhost/` bila diletakkan di root `htdocs`).
+## Fitur admin
+| Menu | Fungsi |
+|---|---|
+| Jurusan, Prodi, Kelas, Mata kuliah | Tambah / ubah / hapus. Jurusan menaungi prodi (prodi dipilihkan jurusannya). Mengganti nama kelas ikut memperbarui mahasiswa, sesi, dan mata kuliah. |
+| Mahasiswa | Tambah / ubah / hapus, aktif-nonaktif, reset password ke NIM, **reset wajah** (agar mahasiswa mendaftar ulang). Kolom *Wajah* menunjukkan status pendaftaran. Password awal akun aplikasi = NIM. |
+| Pendaftaran (`pendaftaran/`) | Antrean pendaftaran dari aplikasi. **Admin dan Super Admin** menyetujui (boleh mengganti kelas) atau menolak (alasan wajib); mahasiswa menerima surat di email yang ia daftarkan. Tombol *Kirim ulang email* bila gagal; Super Admin dapat menghapus riwayat. |
+| Wilayah absen | Titik GPS + radius (meter), tombol "Pakai lokasi saya" dan pratinjau peta. Dipilih per sesi (juga di sesi massal): mahasiswa **hanya bisa absen bila berada di dalam radius**, diperiksa server; lokasi wajib dan lokasi palsu ditolak. Sesi tanpa wilayah memakai area bawaan di Konfigurasi. Wilayah yang masih dipakai sesi tidak bisa dihapus. |
+| Sesi pertemuan | Buat satu sesi atau banyak pertemuan sekaligus (mis. 16 minggu), ubah, hapus, **hapus semua riwayat sesi** (ketik `HAPUS`). Toleransi terlambat per sesi. |
+| Data absensi | Waktu absen, pertemuan ke-, lokasi (alamat + tautan peta), status Hadir / **Terlambat** / Alpa / Manual, keterangan menit terlambat. Filter, **ubah, hapus** (satuan / dicentang), absen manual. |
+| Rekap absensi | Matriks mahasiswa × pertemuan, jumlah hadir/telat/alpa, persentase, status minimal hadir. |
+| Ekspor | **Excel (.xlsx)** untuk Data absensi (hari, tanggal, jam absen, pertemuan, jadwal sesi, batas tepat waktu, status, menit terlambat, lokasi + koordinat + link peta, keterangan) dan Rekap. File Excel berisi sheet data + sheet ringkasan. Tombol Excel juga ada di Mahasiswa, Sesi, dan Mata kuliah. |
 
-Pengaturan database ada di `config/config.php` (`DB_USER`, `DB_PASS`). Alamat dasar (`BASE_URL`) otomatis;
-isi `BASE_URL_MANUAL` hanya bila deteksi otomatis keliru.
+Super Admin tambahan: **Backup data** (unduh `.sql`, dapat diimpor lewat phpMyAdmin), Konfigurasi (**pengenalan wajah**: wajib/tidak, alamat layanan AI dan API key (boleh kosong: panel mengambil kunci sendiri lewat `/pair`), dengan status koneksi; zona waktu, toleransi terlambat, minimal hadir, batas unduh rekap, lokasi kampus + radius), Kelola admin, Audit log.
 
-## Akun bawaan (segera ganti setelah login pertama)
+## Aturan absensi
+- **Terlambat**: absen setelah `jam mulai + toleransi` (bawaan 15 menit) dan sebelum jam selesai. Keterangan menitnya tampil di panel dan ekspor.
+- **Alpa otomatis**: setelah sesi berakhir, mahasiswa peserta yang tidak absen dicatat Alpa (tanpa cron; dijalankan saat panel/aplikasi diakses). Mahasiswa yang dibuat setelah sesi berakhir tidak dialpakan.
+- Hadir, Terlambat, dan Manual dihitung sebagai kehadiran untuk minimal pertemuan.
+- Waktu selalu dari jam server.
 
-| Jenis login  | Username     | Password         |
-|--------------|--------------|------------------|
-| Super Admin  | `superadmin` | `SuperAdmin@123` |
-| Admin        | `admin`      | `Admin@12345`    |
+## API aplikasi mahasiswa (`api/mhs/`)
+`login`, `daftar`, `kelas`, `data_diri`, `me`, `logout`, `password`, `matakuliah`, `sesi`, `wajah` (daftar wajah), `presensi` (multipart `foto[]`; status `hadir|terlambat|sudah_presensi`, atau ditolak: `wajah_tidak_cocok|spoof_terdeteksi|...`), `riwayat`, `rekap_detail` (HTTP 403 `belum_bisa_unduh` sebelum pertemuan ke-`min_unduh`), `ping`.
 
-## Fitur
-
-**Admin** (juga dapat diakses Super Admin)
-- Dashboard: ringkasan, grafik kehadiran 7 hari, status server pengenalan wajah, presensi terbaru
-- **Presensi Kamera**: webcam di browser, tombol manual atau mode otomatis tiap 3 detik, hasil langsung (hadir / sudah presensi / tidak dikenali)
-- Kelola mahasiswa (tambah, ubah, aktif/nonaktif, hapus) – FR-02
-- Registrasi foto wajah (wajib ada persetujuan): unggah berkas **atau ambil langsung dari webcam**, hapus foto / seluruh data wajah – FR-03, FR-04, FR-21
-- Rekap presensi: filter tanggal/kelas/sesi/nama, presensi manual & koreksi – FR-17
-- Ekspor CSV – FR-18
-- Profil dan ganti password
-
-**Super Admin**
-- Kelola akun Admin/Super Admin (tambah, ubah, ganti password, nonaktifkan, hapus)
-- Konfigurasi threshold, zona waktu, versi model (berversi, wajib catatan, tercatat audit) – FR-19
-- Kamera & Token API (opsional, untuk klien eksternal): token disimpan sebagai hash, tampil sekali, bisa dicabut
-- Unduh dataset pelatihan (ZIP, folder `NIM_Nama/`) untuk pelatihan model di server Python
-- Audit log – FR-20
-
-## Cara kerja presensi dengan webcam
-
-```
-Webcam (browser) --JPEG--> PHP (api/kiosk.php) --JPEG--> Server Python (python_server/)
-                                  |                              |  deteksi wajah + CNN MobileNetV2
-                                  |<---- identitas + confidence -+
-                                  +--> terapkan threshold, cegah presensi ganda, simpan ke MySQL
-```
-
-1. **Siapkan server Python** (folder `python_server/`): letakkan `model/mobilenetv2.h5` dan `model/labels.json`
-   hasil pelatihan, lalu jalankan:
-   ```
-   cd python_server
-   pip install -r requirements.txt
-   set PY_SERVER_TOKEN=rahasia123      (Windows; Linux/macOS: export ...)
-   python server.py
-   ```
-2. **Isi `config/config.php`**: `PY_SERVER_URL` (bawaan `http://127.0.0.1:5000`) dan `PY_SERVER_TOKEN`
-   (sama dengan di atas). Kosongkan `PY_SERVER_URL` bila server belum ada.
-3. Login → menu **Presensi Kamera** → *Nyalakan kamera* → izinkan akses kamera.
-4. Aktifkan ekstensi PHP **cURL** di XAMPP bila belum (`extension=curl` di `php.ini`; biasanya sudah aktif).
-
-Syarat kamera: browser hanya mengizinkan webcam di **`http://localhost`** atau **HTTPS**. Jika panel dibuka dari
-komputer lain lewat IP (`http://192.168.x.x/...`), kamera akan diblokir — gunakan HTTPS atau jalankan kiosk di
-komputer yang sama dengan XAMPP.
-
-Panel PHP-lah yang menentukan hasil akhir: `tidak_dikenal` bila confidence di bawah threshold (menu Konfigurasi),
-mahasiswa tidak aktif/tanpa persetujuan/tanpa foto, dan `sudah_presensi` bila sudah tercatat pada sesi yang sama.
-
-### Kontrak server Python
-`POST {PY_SERVER_URL}/presensi`, body = byte JPEG, header `Authorization: Bearer <PY_SERVER_TOKEN>`.
-Respons: `{"status":"ok","id_pengguna":"2021001_Nama","confidence":0.97}` atau `{"status":"tidak_ada_wajah"}`.
-`GET /health` dipakai dashboard untuk menampilkan status layanan. `server.py` adalah **template**: pastikan praproses
-gambar sama dengan saat pelatihan model Anda.
-
-### API klien eksternal (opsional)
-Bila Anda punya skrip lain yang sudah mengenali wajah sendiri, kirim hasilnya ke
-`POST /presensi_admin/api/presensi.php` dengan `Authorization: Bearer <token>` (token dibuat di menu
-*Kamera & Token API*) dan body JSON `{"nim":"2021001","confidence":0.94,"sesi":"Sesi 1","transaction_id":"opsional"}`.
-`transaction_id` yang sama dikirim ulang tidak membuat catatan ganda. `GET /presensi_admin/api/config.php` memberi threshold aktif.
-
-## Keamanan yang diterapkan
-- Password di-hash, login dibatasi 5 kali gagal / 15 menit, sesi berakhir 30 menit tanpa aktivitas
-- PDO prepared statement, output di-escape, token CSRF pada semua form POST (termasuk logout)
-- Status akun dicek ulang di setiap permintaan; pembatasan peran di sisi server
-- Foto wajah tidak bisa dibuka langsung lewat URL (hanya via `admin/foto.php` setelah login)
-- `config/`, `includes/`, `uploads/`, `database/` diblokir lewat `.htaccess`; berkas `.sql/.md/.log` tidak dapat diunduh
-- Unduhan dataset hanya Super Admin dan dicatat di audit log
-
-## Struktur folder
-```
-presensi_admin/
-├── index.php, login.php, logout.php
-├── database/database.sql
-├── config/config.php
-├── includes/        (bootstrap, db, auth, functions, header, footer, api_bootstrap, presensi_service, rekap_helper)
-├── admin/           (dashboard, kiosk, mahasiswa, wajah, rekap, ekspor, profil, foto)
-├── superadmin/      (dashboard, users, konfigurasi, perangkat, dataset, audit)
-├── api/             (kiosk.php, presensi.php, config.php)
-├── python_server/   (server.py, requirements.txt, model/)
-├── assets/          (css, js: camera/kiosk/wajah_cam, img/logo)
-└── uploads/wajah/   (foto registrasi, tidak publik)
-```
+## Pengujian
+`python3 tests/jalankan.py` (perlu php CLI + pdo_sqlite). Menguji login, seluruh halaman, CRUD, sesi massal, API (hadir/terlambat/alpa), ekspor Excel, backup, dan migrasi database lama (`DB_LAMA_SQL=/path/database_lama.sql`). Produksi tetap MySQL/MariaDB; SQLite hanya untuk pengujian.
 
 ## Catatan
-- Deteksi wajah dan pelatihan model dilakukan di server Python (pelatihan tidak termasuk di sini; unduh dataset dari menu
-  Super Admin). Panel memeriksa format, ukuran, dan resolusi foto registrasi.
-- Belum ada liveness/anti-spoofing (sesuai keterbatasan di SRS), jadi jangan jadikan satu-satunya kontrol akses.
-- Untuk produksi: gunakan HTTPS, ubah `APP_DEBUG` ke `false`, dan ganti semua password bawaan.
+- Nama database tetap `presensi_wajah` agar database lama langsung terbaca; boleh diganti di `config/config.php`.
+- Bila layanan AI mati dan *Wajib verifikasi wajah* aktif, absen dari aplikasi ditolak (bukan dilewatkan). Matikan opsi itu di Konfigurasi untuk absen tanpa wajah.
+- Data absensi dan ekspor Excel memuat kolom kemiripan wajah.
+
+
+## Aturan tambahan (v5)
+- **Kelas** hanya dapat diubah/dihapus oleh admin yang membuatnya dan super admin. Kelas lama tanpa pemilik dapat dikelola semua admin.
+- **Timer**: sesi yang sedang berlangsung menampilkan hitung mundur di Dashboard dan Sesi pertemuan (dan di aplikasi mahasiswa).
+- **Percepat penutupan**: admin/super admin dapat memilih "Tutup sekarang" atau "Tutup dalam N menit". Mahasiswa yang belum absen langsung dicatat alpa; jadwal semula tetap tersimpan dan ditampilkan.
+- **Absensi berurutan**: pertemuan dibuat berurutan per mata kuliah dan kelas (tanpa lompatan nomor, jadwal tidak tumpang tindih). Absensi pertemuan N (oleh mahasiswa maupun input manual admin) baru dapat diisi setelah pertemuan N-1 selesai. Pertemuan di tengah urutan tidak dapat dihapus.
+
+## Pendaftaran mahasiswa + email
+- Folder `pendaftaran/`: `index.php` (antrean + filter + pencarian), `detail.php` (periksa data + **foto wajah** dari kamera aplikasi, lalu setujui/tolak), `foto.php` (foto hanya untuk admin yang login; disimpan di `storage/`, dihapus setelah diproses) dan `proses.php` (setujui / tolak / kirim ulang / hapus, hanya POST + CSRF).
+  Logika di `includes/pendaftaran_service.php`; validasi di `includes/validator.php`; pengirim email di `includes/mailer.php`.
+- **Super Admin > Konfigurasi** mengatur: persetujuan wajib (on/off), domain email yang diizinkan (mis. `ithb.ac.id`), cek DNS domain email,
+  server SMTP (host, port, STARTTLS/SSL, user, password, pengirim) dan tombol **Kirim email uji**.
+- Gmail: aktifkan verifikasi 2 langkah, buat *App Password*, isi `smtp.gmail.com`, port 587, STARTTLS, username = alamat Gmail.
+- Bila SMTP kosong, panel memakai `mail()` PHP (di XAMPP biasanya gagal). Pendaftaran tetap tersimpan walau email gagal; gunakan *Kirim ulang email*.
+- Pengujian tanpa SMTP: set variabel lingkungan `PRESENSI_MAIL_DIR=/folder` agar email ditulis sebagai berkas `.eml` (dipakai `tests/jalankan.py`).
+- Foto wajah ikut dikirim saat mendaftar (Konfigurasi > *Pendaftar wajib melampirkan foto wajah*). Layanan AI memeriksa foto lebih dulu (`/faces/check`); saat disetujui wajah didaftarkan otomatis. Bila layanan AI mati, pendaftaran tetap menunggu dan tidak ada akun setengah jadi.
+- Database lama diperbarui otomatis (skema v8, v7 untuk tabel `pendaftaran_mhs`): tabel `pendaftaran_mhs`, kolom `mahasiswa.email`, dan pengaturan baru.

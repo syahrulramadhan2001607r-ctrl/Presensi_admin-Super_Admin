@@ -30,3 +30,30 @@ document.addEventListener('change', function (ev) {
         }
     }
 });
+
+
+// Penghitung mundur sesi: <span data-hitung="sisa|mulai" data-detik="N" data-awalan="Sisa ">
+(function () {
+    function fmt(n) {
+        var h = Math.floor(n / 3600), m = Math.floor((n % 3600) / 60), d = n % 60;
+        return (h < 10 ? '0' : '') + h + ':' + (m < 10 ? '0' : '') + m + ':' + (d < 10 ? '0' : '') + d;
+    }
+    window.addEventListener('DOMContentLoaded', function () {
+        var els = document.querySelectorAll('[data-hitung]');
+        if (!els.length) { return; }
+        var t0 = Date.now(), selesai = false;
+        setInterval(function () {
+            var lewat = Math.floor((Date.now() - t0) / 1000);
+            els.forEach(function (el) {
+                var base = parseInt(el.getAttribute('data-detik'), 10) || 0;
+                var sisa = Math.max(0, base - lewat);
+                el.textContent = (el.getAttribute('data-awalan') || '') + fmt(sisa);
+                el.classList.toggle('akhir', el.getAttribute('data-hitung') === 'sisa' && sisa <= 300);
+                if (sisa === 0 && base > 0 && !selesai) {
+                    selesai = true;
+                    setTimeout(function () { window.location.reload(); }, 1500); // status sesi berganti
+                }
+            });
+        }, 1000);
+    });
+})();
