@@ -1,0 +1,51 @@
+# --- Git dan editor ---
+.git
+.gitignore
+.gitattributes
+.idea
+.vscode
+*.iml
+.DS_Store
+Thumbs.db
+
+# --- Rahasia dan berkas Docker sendiri ---
+.env
+.env.*
+!.env.example
+Dockerfile
+docker-compose*.yml
+.dockerignore
+
+# --- Bagian yang tidak masuk image ---
+# Aplikasi Flutter dibuild terpisah di mesin dev, bukan di Docker
+aplikasi_mahasiswa
+gambar
+**/*.md
+
+# --- Panel admin (PHP) ---
+# config.php lokal (password XAMPP) jangan ikut; image membuatnya dari config.example.php
+presensi_admin/config/config.php
+presensi_admin/storage
+presensi_admin/tests
+presensi_admin/.gitignore
+
+# --- Layanan AI (Python) ---
+layanan_ai/backend/venv
+layanan_ai/backend/api_key.txt
+layanan_ai/backend/*.db
+layanan_ai/src
+layanan_ai/tests
+layanan_ai/enroll.html
+layanan_ai/jalankan_ai.bat
+**/__pycache__
+**/*.py[cod]
+**/.pytest_cache
+**/venv
+**/.venv
+
+# --- Data dan log ---
+**/*.db
+**/*.sqlite
+**/*.log
+**/*.bak
+**/*.zip

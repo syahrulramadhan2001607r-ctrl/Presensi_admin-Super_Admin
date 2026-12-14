@@ -1,0 +1,89 @@
+# Presensi Terpadu: panel admin (PHP) + layanan AI (FastAPI) + MariaDB.
+#
+# Pakai:
+#   cp .env.example .env   # lalu isi password dan AI_API_KEY
+#   docker compose up -d --build
+#   Panel: http://localhost/presensi_admin/   (login awal: superadmin / SuperAdmin@123, segera ganti)
+#
+# Hanya panel yang dibuka ke jaringan (port 80), sama seperti PANDUAN.md.
+# Database dan layanan AI hanya bisa diakses antar-container.
+
+name: presensi
+
+services:
+  db:
+    image: mariadb:11.4
+    restart: unless-stopped
+    environment:
+      MARIADB_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:?Isi DB_ROOT_PASSWORD di file .env}
+      # Nama database harus presensi_wajah (sama dengan database.sql).
+      MARIADB_DATABASE: presensi_wajah
+      MARIADB_USER: ${DB_USER:-presensi}
+      MARIADB_PASSWORD: ${DB_PASS:?Isi DB_PASS di file .env}
+      TZ: Asia/Jakarta
+    command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_unicode_ci"]
+    volumes:
+      - db_data:/var/lib/mysql
+      # Skema dijalankan otomatis HANYA saat volume db_data masih kosong (pertama kali).
+      - ./presensi_admin/database/database.sql:/docker-entrypoint-initdb.d/01-database.sql:ro
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+
+  ai:
+    build:
+      context: .
+      target: ai
+    image: presensi-ai:latest
+    restart: unless-stopped
+    environment:
+      # Wajib diisi: mode otomatis (/pair) hanya jalan untuk localhost, tidak bisa antar-container.
+      API_KEY: ${AI_API_KEY:?Isi AI_API_KEY di file .env (minimal 16 karakter acak)}
+      DATA_DIR: /data
+      VERIFY_THRESHOLD: ${VERIFY_THRESHOLD:-0.60}
+      LIVE_MIN_RATIO: ${LIVE_MIN_RATIO:-0.5}
+    expose:
+      - "8000"
+    volumes:
+      - ai_data:/data
+      - deepface_weights:/home/app/.deepface
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=5).status == 200 else 1)"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 300s
+
+  admin:
+    build:
+      context: .
+      target: admin
+    image: presensi-admin:latest
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+      ai:
+        condition: service_started   # panel tetap jalan walau model AI masih diunduh
+    environment:
+      DB_HOST: db
+      DB_NAME: presensi_wajah
+      DB_USER: ${DB_USER:-presensi}
+      DB_PASS: ${DB_PASS:?Isi DB_PASS di file .env}
+      APP_DEBUG: ${APP_DEBUG:-false}
+      PRESENSI_AI_URL: http://ai:8000
+      PRESENSI_AI_KEY: ${AI_API_KEY:?Isi AI_API_KEY di file .env (minimal 16 karakter acak)}
+      TZ: Asia/Jakarta
+    ports:
+      - "${ADMIN_PORT:-80}:80"
+    volumes:
+      - admin_storage:/var/www/html/presensi_admin/storage
+
+volumes:
+  db_data:
+  ai_data:
+  deepface_weights:
+  admin_storage:
